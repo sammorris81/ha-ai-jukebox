@@ -30,6 +30,9 @@ const ICONS = {
     "M15,6H3V8H15V6M15,10H3V12H15V10M3,16H11V14H3V16M17,6V14.18C16.69,14.07 16.35,14 16,14A3,3 0 0,0 13,17A3,3 0 0,0 16,20A3,3 0 0,0 19,17V8H22V6H17Z",
   alert:
     "M13,13H11V7H13M13,17H11V15H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
+  speaker:
+    "M12,12A3,3 0 0,0 9,15A3,3 0 0,0 12,18A3,3 0 0,0 15,15A3,3 0 0,0 12,12M12,20A5,5 0 0,1 7,15A5,5 0 0,1 12,10A5,5 0 0,1 17,15A5,5 0 0,1 12,20M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8C10.89,8 10,7.1 10,6C10,4.89 10.89,4 12,4M17,2H7C5.89,2 5,2.89 5,4V20A2,2 0 0,0 7,22H17A2,2 0 0,0 19,20V4C19,2.89 18.1,2 17,2Z",
+  menuDown: "M7,10L12,15L17,10H7Z",
 };
 
 const esc = (value) =>
@@ -77,6 +80,9 @@ class AiJukeboxCard extends HTMLElement {
   }
 
   setConfig(config) {
+    if (config?.menu_style !== undefined && !["default", "pill"].includes(config.menu_style)) {
+      throw new Error('menu_style must be "default" or "pill"');
+    }
     this._config = { title: "AI Jukebox", ...(config || {}) };
     this._signature = "";
     if (this._hass) this._render();
@@ -167,6 +173,18 @@ class AiJukeboxCard extends HTMLElement {
       this._signature = "";
       this._render();
     }
+  }
+
+  // A picker. The default is a labelled select; `menu_style: pill` draws it the
+  // way Mushroom's select card does (round icon, rounded borderless menu, no
+  // label), for dashboards that sit it next to those cards.
+  _field(id, label, icon, disabled, options) {
+    if (this._config.menu_style === "pill") {
+      return `<label class="field pill"><span class="badge">${svg(icon)}</span>
+        <span class="menu"><select id="${id}" aria-label="${label}" ${disabled}>${options}</select>${svg(ICONS.menuDown)}</span></label>`;
+    }
+    return `<label class="field"><span>${label}</span>
+      <select id="${id}" ${disabled}>${options}</select></label>`;
   }
 
   async _start(playlist, speaker) {
@@ -265,18 +283,14 @@ class AiJukeboxCard extends HTMLElement {
       speakerControl = `<div class="hint">No speakers allowed yet. Choose them in
         Settings → Devices &amp; services → AI Jukebox → Configure.</div>`;
     } else {
-      speakerControl = `<label class="field"><span>Speaker</span>
-        <select id="speaker" ${disabled}>${speakers.map((s) =>
-          `<option value="${esc(s.id)}" ${s.id === speaker ? "selected" : ""}
-            ${s.available ? "" : "disabled"}>${esc(s.name)}${s.available ? "" : " (unavailable)"}</option>`).join("")}
-        </select></label>`;
+      speakerControl = this._field("speaker", "Speaker", ICONS.speaker, disabled, speakers.map((s) =>
+        `<option value="${esc(s.id)}" ${s.id === speaker ? "selected" : ""}
+          ${s.available ? "" : "disabled"}>${esc(s.name)}${s.available ? "" : " (unavailable)"}</option>`).join(""));
     }
 
     const playlistControl = playlists.length
-      ? `<label class="field"><span>Playlist</span>
-          <select id="playlist" ${disabled}>${playlists.map((p) =>
-            `<option value="${esc(p.entity_id)}" ${p.entity_id === selected ? "selected" : ""}>${esc(playlistName(p))}</option>`).join("")}
-          </select></label>`
+      ? this._field("playlist", "Playlist", ICONS.music, disabled, playlists.map((p) =>
+          `<option value="${esc(p.entity_id)}" ${p.entity_id === selected ? "selected" : ""}>${esc(playlistName(p))}</option>`).join(""))
       : `<div class="hint">No playlists yet. Add one from the AI Jukebox integration page.</div>`;
 
     const canPlay = !this._pending && selected && speaker;
@@ -376,6 +390,20 @@ AiJukeboxCard.styles = `
   .pickers { flex: 1 1 220px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .field span { font-size: 0.8em; color: var(--secondary-text-color); }
+  .field.pill { flex-direction: row; align-items: center; gap: 10px; }
+  .pill span { font-size: inherit; }
+  .pill .badge {
+    width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex: none;
+    color: var(--primary-color);
+    background: color-mix(in srgb, var(--primary-color) 20%, transparent);
+  }
+  .pill .menu { position: relative; flex: 1; min-width: 0; display: flex; }
+  .pill select {
+    appearance: none; -webkit-appearance: none; height: 36px; padding: 0 40px 0 20px;
+    border: none; border-radius: 12px; font-size: 0.9em;
+    background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
+  }
+  .pill .menu svg { position: absolute; right: 12px; top: 6px; pointer-events: none; color: var(--primary-text-color); }
   select {
     width: 100%; min-width: 0; padding: 10px 12px; border-radius: 8px;
     border: 1px solid var(--divider-color);

@@ -111,7 +111,12 @@ in YAML:
 ```yaml
 type: custom:ai-jukebox-card
 title: AI Jukebox   # optional; set to "" to hide
+menu_style: pill    # optional; "default" (labelled menus) or "pill"
 ```
+
+`menu_style: pill` draws the speaker and playlist menus like Mushroom's select
+card (a round icon, a rounded borderless menu, no label), for dashboards that
+place the card next to Mushroom cards.
 
 Pick a speaker and a playlist, then play or stop, or press **Feeling lucky**
 to start a random one on the chosen speaker. A playlist with no tracks yet
