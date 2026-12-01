@@ -60,8 +60,22 @@ _BAD_REMIX = r"\b(remix(?:e[sd])?|mixes)\b"
 _BAD_HOLIDAY = r"\b(christmas|xmas|no[eë]l|holidays?|yule|santa|merry|winter wonderland)\b"
 # Never optional: a karaoke, tribute, instrumental, demo or commentary
 # release is not a taste any flag expresses -- it is not the recording
-# anyone asked for.
-_BAD_ALWAYS = r"\b(karaoke|tribute|instrumentals?|demos?|commentary)\b"
+# anyone asked for. "Originally performed by" and "in the style of" are how
+# karaoke and sound-alike labels credit the real artist, often with no
+# "karaoke" in sight (6,468 such singles sat in one cached artist on
+# 2026-12-01). "Made famous by" is left out on purpose: it also titles real
+# cover albums by real bands, e.g. Country Gentlemen's Johnny Cash set.
+#
+# Run against the album's or track's `version` as well as its name. Music
+# Assistant splits a trailing qualifier off into `version`, so Apple's
+# "Christmas (Instrumentals + Karaoke)" arrives as name "Christmas", version
+# "Instrumentals + Karaoke", and its tracks as "Sleigh Ride" / "Karaoke/TV".
+# Checking the name alone let that whole album into the holidays pool, and
+# two of its karaoke tracks played on 2026-11-25 and 11-26.
+_BAD_ALWAYS = (
+    r"\b(karaoke|tribute|instrumentals?|demos?|commentary|backing tracks?|"
+    r"originally performed by|in the style of)\b"
+)
 
 BAD_ALBUM_LIVE = re.compile(_BAD_LIVE, re.I)
 BAD_ALBUM_REMIX = re.compile(_BAD_REMIX, re.I)
@@ -84,13 +98,35 @@ def excludes_holiday(exclude_genres) -> bool:
     return any(_HOLIDAY_GENRE.search(str(g)) for g in (exclude_genres or []))
 
 
+def _full_title(name: str | None, version: str | None) -> str:
+    """Name with MA's split-off `version` put back as a "(...)" qualifier, so
+    "In Person" / "Live" reads as "In Person (Live)" to every title filter."""
+    name = name or ""
+    version = (version or "").strip()
+    return f"{name} ({version})" if version else name
+
+
+def is_always_bad(name: str | None, version: str | None = None) -> bool:
+    """True if a name or its MA `version` marks a release no playlist wants
+    (karaoke, tribute, instrumental, demo, commentary). See _BAD_ALWAYS."""
+    return bool(BAD_ALBUM_ALWAYS.search(f"{name or ''} {version or ''}"))
+
+
 def filter_for_playlist(albums: list[dict], *, exclude_live: bool = True,
                         exclude_remix: bool = True,
                         exclude_holiday: bool = True) -> list[dict]:
-    """A cached (base-filtered) catalogue -> what one playlist may see."""
+    """A cached (base-filtered) catalogue -> what one playlist may see.
+
+    Re-runs the always-on filter too, so a cache entry written before the
+    filter learned a new marker (or before `version` was checked) is cleaned
+    on read without a refetch. Entries without a stored `version` still pass
+    here; their tracks carry it and are caught by dedupe_album_tracks.
+    """
     out = []
     for a in albums:
-        title = a.get("title") or ""
+        title = _full_title(a.get("title"), a.get("version"))
+        if is_always_bad(title):
+            continue
         if exclude_holiday and BAD_ALBUM_HOLIDAY.search(title):
             continue
         if exclude_live and (BAD_ALBUM_LIVE.search(title) or is_live(title)):
@@ -289,14 +325,14 @@ def _filter_albums(raw: list[dict], artist_name: str, artist_id: str) -> list[di
     # would win the key -- and then be dropped by filter_for_playlist, losing
     # the studio album too. So the clean titles go first.
     def _flagged(a: dict) -> bool:
-        t = a.get("name") or ""
+        t = _full_title(a.get("name"), a.get("version"))
         return bool(BAD_ALBUM_LIVE.search(t) or is_live(t) or BAD_ALBUM_REMIX.search(t)
                     or is_remix(t) or BAD_ALBUM_HOLIDAY.search(t))
     for a in sorted(raw, key=_flagged):
         if (a.get("album_type") or "").lower() not in KEEP_TYPES:
             continue
         title = a.get("name") or ""
-        if BAD_ALBUM_ALWAYS.search(title):
+        if is_always_bad(title, a.get("version")):
             continue
         key = normalize_track(title)
         if not key or key in out:
@@ -309,6 +345,7 @@ def _filter_albums(raw: list[dict], artist_name: str, artist_id: str) -> list[di
             "provider": a.get("provider"),
             "year": a.get("year"),
             "album_type": a.get("album_type"),
+            "version": a.get("version") or None,
         }
     return list(out.values())
 

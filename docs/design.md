@@ -344,6 +344,18 @@ is on when `exclude_genres` names christmas, xmas or holiday(s). The add-playlis
 form pre-fills `exclude_genres` with "christmas, holiday", so that stays the
 default.
 
+Every group reads Music Assistant's `version` field as well as the name
+(2026-12-01). MA splits a trailing qualifier off into `version`, so Apple's
+*Christmas (Instrumentals + Karaoke)* arrives as name "Christmas" and its
+tracks as "Sleigh Ride" with version "Karaoke/TV"; reading the name alone let
+that album into the holidays pool and two karaoke tracks played. The same gap
+let a live album such as Johnny Mathis' *In Person* (version "Live") past
+`exclude_live` at the album stage. The always-on group also covers the
+sound-alike credits "originally performed by" and "in the style of". Old
+catalogue cache entries have no stored album version; they are not refetched,
+and their karaoke tracks are still caught at the track stage, where every
+track carries its own version.
+
 Before this, the album stage applied all four groups unconditionally. The two
 toggles reached only track names, and the holiday group was on for every
 playlist, which left the one Christmas playlist with almost no Christmas music:

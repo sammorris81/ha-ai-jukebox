@@ -28,6 +28,7 @@ from .catalog import (
     BAD_ALBUM_HOLIDAY,
     BAD_ALBUM_LIVE,
     BAD_ALBUM_REMIX,
+    is_always_bad,
 )
 from .llm import BuildModel, as_ints, number_field, row_field, rows, text_field
 
@@ -112,7 +113,7 @@ def dedupe_album_tracks(tracks: list[dict], exclude_live: bool = True,
     for t in tracks:
         name = t.get("name") or ""
         version = (t.get("version") or "").strip()
-        if version and (_VARIANT.search(version)
+        if version and (_VARIANT.search(version) or is_always_bad(None, version)
                         or (exclude_live and is_live(version))
                         or (exclude_remix and is_remix(version))):
             continue
