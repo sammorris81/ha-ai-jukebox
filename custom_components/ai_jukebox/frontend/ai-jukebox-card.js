@@ -18,6 +18,7 @@ const NAME_PREFIX = "AI Jukebox ";
 const TEST_TAG = "test";
 const BUSY = ["enqueuing", "refilling", "speaker_join", "generating"];
 const SETTINGS_TTL_MS = 60_000;
+const SETTINGS_RETRY_MS = 10_000;
 const STORE_KEY = "ai-jukebox-card";
 
 const ICONS = {
@@ -107,7 +108,10 @@ class AiJukeboxCard extends HTMLElement {
     try {
       this._settings = await this._hass.callWS({ type: "ai_jukebox/settings" });
     } catch (err) {
+      // Usually HA still starting up. Say so and try again in 10 seconds
+      // rather than waiting out the full TTL.
       this._settings = { managed_speakers: [], configured: false, error: String(err.message || err) };
+      this._settingsAt = Date.now() - SETTINGS_TTL_MS + SETTINGS_RETRY_MS;
     }
     this._signature = "";
     this._render();
@@ -277,6 +281,8 @@ class AiJukeboxCard extends HTMLElement {
     let speakerControl;
     if (!this._settings) {
       speakerControl = `<div class="hint">Loading speakers…</div>`;
+    } else if (this._settings.error) {
+      speakerControl = `<div class="hint">Couldn't load speakers, retrying…</div>`;
     } else if (!this._settings.configured) {
       speakerControl = `<div class="hint">AI Jukebox isn't set up yet.</div>`;
     } else if (!speakers.length) {
