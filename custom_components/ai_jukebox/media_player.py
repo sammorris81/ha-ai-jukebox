@@ -200,6 +200,8 @@ from .const import (
     DETACH_TRANSFER_TIMEOUT,
     DOMAIN,
     GROUP_SETTLE_TIMEOUT,
+    GROUP_RESYNC_INTERVAL,
+    GROUP_RESYNC_SETTLE,
     GROUP_SHRINK_SETTLE,
     POOL_SAMPLE_MAX,
     POOL_SAMPLE_MIN,
@@ -389,6 +391,10 @@ class AiJukeboxPlayer(MediaPlayerEntity, RestoreEntity):
         # Detach-only, deliberately invisible counterpart to
         # ACTIVITY_SPEAKER_JOIN — see _busy_reason().
         self._regrouping = False
+        # loop.time() of the last group resync (or of the first track change
+        # seen, which starts the clock), None until then.
+        self._last_resync: float | None = None
+        self._resync_task: asyncio.Task | None = None
 
     # --- Entity plumbing ---
 
@@ -782,6 +788,55 @@ class AiJukeboxPlayer(MediaPlayerEntity, RestoreEntity):
         if changed:
             self._touch()
             self._safe_write_state()
+            self._maybe_resync_group()
+
+    def _maybe_resync_group(self) -> None:
+        """Resync a grouped session's speakers as a new song starts, at
+        most once per GROUP_RESYNC_INTERVAL. See that constant for why.
+
+        Restarting the song that just began (seek to 0) makes Music
+        Assistant flush every member and start them together, and the gap
+        lands where a song begins rather than mid-song. The first song
+        change of a session only starts the clock: a group that just formed
+        has just been anchored together anyway.
+        """
+        leader, members, _ = self._partition_speakers(self._speakers)
+        if not leader or not members or self._state != MediaPlayerState.PLAYING:
+            return
+        now = self.hass.loop.time()
+        if self._last_resync is None:
+            self._last_resync = now
+            return
+        if now - self._last_resync < GROUP_RESYNC_INTERVAL:
+            return
+        state = self.hass.states.get(leader)
+        features = state.attributes.get("supported_features", 0) if state else 0
+        if not features & MediaPlayerEntityFeature.SEEK:
+            return
+        if self._resync_task is not None and not self._resync_task.done():
+            return
+        self._last_resync = now
+        # Set before the task runs, so the seek's own state bounces are
+        # swallowed by _busy_reason exactly as a detach's are.
+        self._regrouping = True
+        self._resync_task = self.hass.async_create_task(self._resync_group(leader))
+
+    async def _resync_group(self, leader: str) -> None:
+        try:
+            _LOGGER.debug("Resyncing the group for '%s' on %s", self._playlist_name, leader)
+            await self.hass.services.async_call(
+                "media_player", "media_seek", {"seek_position": 0},
+                target={"entity_id": leader}, blocking=True,
+            )
+            await asyncio.sleep(GROUP_RESYNC_SETTLE)
+        except Exception as err:
+            _LOGGER.warning(
+                "Error resyncing the group for '%s': %s", self._playlist_name, err
+            )
+        finally:
+            self._regrouping = False
+        # Stops swallowed during the settle still need catching up on.
+        await self._reconcile_stopped_survivors()
 
     async def _reconcile_with_primary(self, skip_refill: bool = False) -> bool:
         """Read back what the primary actually started after one of our own
@@ -1490,6 +1545,7 @@ class AiJukeboxPlayer(MediaPlayerEntity, RestoreEntity):
         async with self._session_lock:
             await self._cancel_pending_generation()
             await self._persist_queue()
+            self._last_resync = None  # the next session starts its own clock
             # The track playing at the moment of stop needs no special
             # handling: plays are recorded when a track *starts*, so it is
             # already in the plays file.

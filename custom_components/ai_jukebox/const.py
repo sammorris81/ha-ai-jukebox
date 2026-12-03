@@ -308,3 +308,14 @@ GROUP_SHRINK_SETTLE: Final = 2
 # which the group-shrink rule reads as every member having just left. How long
 # to hold the speaker_join guard waiting for the group to become visible.
 GROUP_SETTLE_TIMEOUT: Final = 5
+
+# A grouped session resyncs its speakers as a song starts, at most this often.
+# Music Assistant 2.10.14's AirPlay members each re-anchor later on their own
+# after a feed stall (providers/airplay/stream.py, cumulative_shift_seconds),
+# so a long group session drifts apart; a seek re-anchors every member at one
+# shared instant (stream_session.py replace()). Reported by Sam 2026-12-03
+# after a ~12 h whole-house session. This is a workaround: what stalls the
+# feed is not yet known.
+GROUP_RESYNC_INTERVAL: Final = 30 * 60
+# How long the resync seek's state bounces are ignored, as for a detach.
+GROUP_RESYNC_SETTLE: Final = 5
