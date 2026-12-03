@@ -613,7 +613,11 @@ class AiJukeboxPlayer(MediaPlayerEntity, RestoreEntity):
              speaker wants out, not "pause/stop the whole session" — it's
              detached (unjoined) automatically, the rest continue
              unaffected. No auto-rejoin; re-attaching is a manual
-             ai_jukebox.attach_speaker call.
+             ai_jukebox.attach_speaker call. Except a pause that is really
+             the whole session's: the session itself is paused, or the
+             speaker's group leader is paused (Music Assistant pauses the
+             whole group for a pause on any member). That is mirrored as a
+             session pause, and the primary resuming un-pauses it.
           4. The primary's group growing from outside ai_jukebox (grouped
              natively in the Sonos app, or in Music Assistant directly) is
              the mirror image of 3: any managed speaker (the managed_speakers option) that shows
@@ -726,10 +730,31 @@ class AiJukeboxPlayer(MediaPlayerEntity, RestoreEntity):
             return  # unavailable/unknown — not a stop signal
 
         if new_state.state == MediaPlayerState.PAUSED and len(self._speakers) > 1:
+            # A paused speaker only means "leaving" when the rest of the
+            # session is still playing. Pausing a grouped speaker pauses the
+            # whole group (Music Assistant redirects a member's pause to its
+            # leader), and pausing this entity pauses every speaker. Reading
+            # those as departures ended a two-speaker session on 2026-11-30
+            # at 02:53:29 UTC: the pause put the leader main_floor in PAUSED,
+            # this rule detached it, the unjoin made MA hand the queue to
+            # laundry_room and resume it there, and the session fell over
+            # with "There is nothing to play here".
+            if self._state == MediaPlayerState.PAUSED or self._group_paused(
+                new_state.entity_id
+            ):
+                if self._state != MediaPlayerState.PAUSED:
+                    self._state = MediaPlayerState.PAUSED
+                    if self._activity == ACTIVITY_PLAYING:
+                        self._activity = ACTIVITY_PAUSED
+                    self._touch()
+                    self._safe_write_state()
+                return
             await self.async_detach_speakers([new_state.entity_id])
             return
 
-        if len(self._speakers) == 1:
+        # The primary resuming un-pauses a multi-speaker session too, now
+        # that a group pause is mirrored above instead of detaching.
+        if len(self._speakers) == 1 or new_state.entity_id == self._speakers[0]:
             target = (
                 MediaPlayerState.PAUSED if new_state.state == MediaPlayerState.PAUSED
                 else MediaPlayerState.PLAYING
@@ -903,6 +928,17 @@ class AiJukeboxPlayer(MediaPlayerEntity, RestoreEntity):
             return False
         features = state.attributes.get("supported_features", 0)
         return bool(features & MediaPlayerEntityFeature.GROUPING)
+
+    def _group_paused(self, entity_id: str) -> bool:
+        """Whether `entity_id` is in this session's group and its leader is
+        paused, which means the whole group paused rather than one speaker
+        leaving it.
+        """
+        leader, members, _ = self._partition_speakers(self._speakers)
+        if not leader or entity_id not in (leader, *members):
+            return False
+        state = self.hass.states.get(leader)
+        return state is not None and state.state == MediaPlayerState.PAUSED
 
     def _live_group_members(self, entity_id: str) -> list[str]:
         state = self.hass.states.get(entity_id)
@@ -1162,10 +1198,20 @@ class AiJukeboxPlayer(MediaPlayerEntity, RestoreEntity):
             raise HomeAssistantError(
                 f"'{self._playlist_name}' is still {busy} — try again in a moment"
             )
-        await self.hass.services.async_call(
-            "media_player", "media_pause", {}, target={"entity_id": self._speakers}, blocking=True
-        )
+        # Paused before the call, not after: the speakers report PAUSED while
+        # it is still running, and the listener must already see the session
+        # as paused or it reads each one as leaving (see
+        # _async_handle_speaker_update()).
+        previous = (self._state, self._activity)
         self._state = MediaPlayerState.PAUSED
+        try:
+            await self.hass.services.async_call(
+                "media_player", "media_pause", {}, target={"entity_id": self._speakers},
+                blocking=True,
+            )
+        except Exception:
+            self._state, self._activity = previous
+            raise
         self._activity = ACTIVITY_PAUSED
         self._touch()
         self._safe_write_state()
