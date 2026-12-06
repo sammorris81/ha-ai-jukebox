@@ -190,6 +190,7 @@ async def test_options_apply_without_reload(hass: HomeAssistant) -> None:
         "build_ai_entities": ["ai_task.c"],
         "managed_speakers": ["media_player.kitchen"],
         "auto_rebuild": False, "rebuild_start_hour": 23, "rebuild_end_hour": 4,
+        "rebuild_min_played_percent": 25,
     })
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -198,6 +199,7 @@ async def test_options_apply_without_reload(hass: HomeAssistant) -> None:
     # Applied in place: no reload, so live sessions are not suspended.
     assert hass.data[DOMAIN]["players"]["the_orchestral_arena"] is old
     assert hass.data[DOMAIN]["rebuild_start_hour"] == 23
+    assert hass.data[DOMAIN]["rebuild_min_played_percent"] == 25
 
 
 async def test_fresh_setup(hass: HomeAssistant) -> None:
@@ -221,7 +223,7 @@ def test_rebuild_window() -> None:
     assert not in_rebuild_window(3, 3, 3)
 
 
-async def test_scheduler_picks_stalest(hass: HomeAssistant, freezer) -> None:
+async def test_scheduler_picks_stalest_played(hass: HomeAssistant, freezer) -> None:
     from datetime import datetime
     from homeassistant.util import dt as dt_util
     # Arm the scheduler at a fixed time before the window. Set up at the real
@@ -234,15 +236,31 @@ async def test_scheduler_picks_stalest(hass: HomeAssistant, freezer) -> None:
     players["the_orchestral_arena"]._pool_stats = {"built_at": "2026-11-01T00:00:00"}
     players["country-pop_storytellers"]._pool_stats = {"built_at": "2026-10-01T00:00:00"}
     players["fixture"]._pool_stats = {"built_at": None}  # tagged test: skipped
+    # An entry saved before the option existed gets the 40% default.
+    assert hass.data[DOMAIN]["rebuild_min_played_percent"] == 40
+    # Stalest, but under the played threshold: skipped.
+    fractions = {"The Orchestral Arena": 0.4, "Country-Pop Storytellers": 0.39, "Fixture": 1.0}
     calls = []
 
     async def fake_rebuild(self, force=False, resume=False):
         calls.append((self.playlist_name, force, resume))
 
-    with patch.object(AiJukeboxPlayer, "async_rebuild_pool", fake_rebuild):
+    async def fake_fraction(self):
+        return fractions[self.playlist_name]
+
+    with patch.object(AiJukeboxPlayer, "async_rebuild_pool", fake_rebuild), \
+            patch.object(AiJukeboxPlayer, "async_pool_played_fraction", fake_fraction):
         local = dt_util.get_default_time_zone()
         freezer.move_to(datetime(2026, 11, 17, 2, 59, 59, tzinfo=local))
         from pytest_homeassistant_custom_component.common import async_fire_time_changed
+        freezer.tick(1)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert calls == [("The Orchestral Arena", False, False)]
+        # Once enough of it has played, the stalest is picked first again.
+        calls.clear()
+        fractions["Country-Pop Storytellers"] = 0.5
+        freezer.move_to(datetime(2026, 11, 17, 3, 59, 59, tzinfo=local))
         freezer.tick(1)
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
@@ -254,12 +272,35 @@ async def test_scheduler_picks_stalest(hass: HomeAssistant, freezer) -> None:
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
         assert calls == []
-        # A dead build gets resumed.
+        # A dead build gets resumed, whatever its played share.
         players["fixture"]._pool_stats = {"built_at": None, "building": True}
+        fractions["Fixture"] = 0.0
         freezer.tick(15 * 60)
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
         assert ("Fixture", True, True) in calls
+
+
+async def test_pool_played_fraction(hass: HomeAssistant) -> None:
+    await _setup_legacy(hass)
+    player = hass.data[DOMAIN]["players"]["the_orchestral_arena"]
+    store, name = player._store, player.playlist_name
+    tracks = [{"uri": f"apple://track/{i}"} for i in range(10)]
+    await hass.async_add_executor_job(store.save_pool, name, {"tracks": tracks, "built_at": None})
+    assert await player.async_pool_played_fraction() == 1.0  # never built: due
+    await hass.async_add_executor_job(
+        store.save_pool, name, {"tracks": tracks, "built_at": "2026-11-01T03:00:00+00:00"})
+    await hass.async_add_executor_job(store.clear_plays, name)
+    assert await player.async_pool_played_fraction() == 0.0
+    # Before the build, a repeat, a naive stamp read as UTC, and a uri no
+    # longer in the pool: only the two distinct in-pool tracks after it count.
+    for uri, at in [("apple://track/0", "2026-11-01T02:00:00+00:00"),
+                    ("apple://track/1", "2026-11-01T04:00:00+00:00"),
+                    ("apple://track/1", "2026-11-01T05:00:00+00:00"),
+                    ("apple://track/2", "2026-11-01T06:00:00"),
+                    ("apple://track/gone", "2026-11-01T07:00:00+00:00")]:
+        await hass.async_add_executor_job(store.record_play, name, {"uri": uri}, at)
+    assert await player.async_pool_played_fraction() == 0.2
 
 
 async def test_card_settings_ws(hass: HomeAssistant, hass_ws_client) -> None:
@@ -373,3 +414,4 @@ async def test_rebuild_leaves_session_activity_alone(hass: HomeAssistant) -> Non
     assert seen == [ACTIVITY_PLAYING]
     assert player._activity == ACTIVITY_PLAYING
     assert player._busy_reason is None
+

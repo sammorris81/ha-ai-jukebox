@@ -25,14 +25,16 @@
           "managed_speakers": "Speakers that may join automatically",
           "auto_rebuild": "Rebuild pools overnight",
           "rebuild_start_hour": "Rebuild window starts",
-          "rebuild_end_hour": "Rebuild window ends"
+          "rebuild_end_hour": "Rebuild window ends",
+          "rebuild_min_played_percent": "Played before rebuild"
         },
         "data_description": {
           "build_ai_entities": "Tried in order, moving on when one fails. Put the entities with the largest daily request allowance first.",
           "managed_speakers": "When one of these is grouped with a playing jukebox speaker from outside the jukebox (the Sonos app, or Music Assistant), it joins the session. Other speakers are ignored.",
-          "auto_rebuild": "Refresh one playlist's pool per hour inside the window, least recently built first, and resume builds that were cut off by a restart.",
+          "auto_rebuild": "Refresh one playlist's pool per hour inside the window, least recently built first. Also resumes builds that were cut off by a restart.",
           "rebuild_start_hour": "Local hour, 0-23. The rebuild_pool action also refuses to run outside the window unless forced.",
-          "rebuild_end_hour": "Local hour, 0-23, exclusive. May be earlier than the start to wrap past midnight."
+          "rebuild_end_hour": "Local hour, 0-23, exclusive. May be earlier than the start to wrap past midnight.",
+          "rebuild_min_played_percent": "Skip a playlist in the overnight rebuild until this share of its songs has played since its last rebuild. 0 rebuilds every playlist in turn. The Rebuild button ignores it."
         }
       }
     },

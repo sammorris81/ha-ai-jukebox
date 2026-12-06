@@ -256,6 +256,14 @@ DEFAULT_REBUILD_END_HOUR: Final = 5
 # restart or an unhandled failure leaves `building: true` with nothing
 # driving it) and resumes it. Resuming keeps the tracks already collected.
 RESUME_STALLED_BUILD_MINUTES: Final = 15
+# The nightly rebuild skips a playlist until at least this percentage of its
+# pool's distinct tracks has started playing since the pool was built. At 40, a
+# pool of 550 tracks needs ~220 heard, about 15 hours of listening. Rebuilding
+# sooner spends model quota to replace tracks nobody has tried yet. 0 restores
+# the old behaviour (every playlist rotates). Never-built and empty pools are
+# always due; the Rebuild button and rebuild_pool ignore it.
+CONF_REBUILD_MIN_PLAYED_PERCENT: Final = "rebuild_min_played_percent"
+DEFAULT_REBUILD_MIN_PLAYED_PERCENT: Final = 40
 # Playlists carrying this tag are left out of the nightly rotation: build
 # fixtures do not need refreshing, and each rebuild costs ~30 model requests.
 NO_AUTO_REBUILD_TAG: Final = "test"

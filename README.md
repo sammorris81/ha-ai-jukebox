@@ -97,6 +97,10 @@ Choose **Configure** on the integration itself:
   Assistant directly), it joins the session. Other speakers are ignored.
 - **Rebuild pools overnight**, and the window it runs in (02:00 to 05:00 by
   default). The rebuild also resumes builds that were cut off by a restart.
+- **Played before rebuild** (40% by default). A playlist waits for its
+  overnight rebuild until this share of its songs has played since the last
+  one, so pools nobody listens to don't spend model quota. Set it to 0 to
+  rebuild every playlist in turn.
 
 To rebuild one playlist now, press **Rebuild pool** on its device page
 (`button.ai_jukebox_<playlist>_rebuild_pool`). The button works at any hour,

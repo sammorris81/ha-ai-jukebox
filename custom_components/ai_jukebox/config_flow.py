@@ -35,10 +35,12 @@ from .const import (
     CONF_PLAYLIST_REFILL_THRESHOLD,
     CONF_PLAYLIST_TAGS,
     CONF_REBUILD_END_HOUR,
+    CONF_REBUILD_MIN_PLAYED_PERCENT,
     CONF_REBUILD_START_HOUR,
     DEFAULT_AUTO_REBUILD,
     DEFAULT_BATCH_SIZE,
     DEFAULT_REBUILD_END_HOUR,
+    DEFAULT_REBUILD_MIN_PLAYED_PERCENT,
     DEFAULT_REBUILD_START_HOUR,
     DEFAULT_REFILL_THRESHOLD,
     DOMAIN,
@@ -120,6 +122,7 @@ class AiJukeboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_AUTO_REBUILD: DEFAULT_AUTO_REBUILD,
                         CONF_REBUILD_START_HOUR: DEFAULT_REBUILD_START_HOUR,
                         CONF_REBUILD_END_HOUR: DEFAULT_REBUILD_END_HOUR,
+                        CONF_REBUILD_MIN_PLAYED_PERCENT: DEFAULT_REBUILD_MIN_PLAYED_PERCENT,
                     },
                 )
 
@@ -158,6 +161,8 @@ class AiJukeboxOptionsFlow(config_entries.OptionsFlow):
                         CONF_AUTO_REBUILD: bool(user_input.get(CONF_AUTO_REBUILD)),
                         CONF_REBUILD_START_HOUR: int(user_input[CONF_REBUILD_START_HOUR]),
                         CONF_REBUILD_END_HOUR: int(user_input[CONF_REBUILD_END_HOUR]),
+                        CONF_REBUILD_MIN_PLAYED_PERCENT: int(
+                            user_input[CONF_REBUILD_MIN_PLAYED_PERCENT]),
                     },
                 )
 
@@ -172,6 +177,12 @@ class AiJukeboxOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(CONF_AUTO_REBUILD): selector.BooleanSelector(),
                 vol.Required(CONF_REBUILD_START_HOUR): _hour_selector(),
                 vol.Required(CONF_REBUILD_END_HOUR): _hour_selector(),
+                vol.Required(CONF_REBUILD_MIN_PLAYED_PERCENT): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=100, step=5, mode=selector.NumberSelectorMode.SLIDER,
+                        unit_of_measurement="%",
+                    )
+                ),
             }
         )
         suggested = {
@@ -180,6 +191,8 @@ class AiJukeboxOptionsFlow(config_entries.OptionsFlow):
             CONF_AUTO_REBUILD: options.get(CONF_AUTO_REBUILD, DEFAULT_AUTO_REBUILD),
             CONF_REBUILD_START_HOUR: options.get(CONF_REBUILD_START_HOUR, DEFAULT_REBUILD_START_HOUR),
             CONF_REBUILD_END_HOUR: options.get(CONF_REBUILD_END_HOUR, DEFAULT_REBUILD_END_HOUR),
+            CONF_REBUILD_MIN_PLAYED_PERCENT: options.get(
+                CONF_REBUILD_MIN_PLAYED_PERCENT, DEFAULT_REBUILD_MIN_PLAYED_PERCENT),
         }
         if user_input is not None:
             suggested.update(user_input)

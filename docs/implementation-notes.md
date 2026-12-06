@@ -265,7 +265,12 @@ Superseded by `rebuild_pool`.
 ## F. Scheduling
 
 ### F1. Nightly automation
-02:00–05:00 local, chosen by least-recently-built from `built_at`. Hourly
+02:00–05:00 local, chosen by least-recently-built from `built_at`, among
+playlists with at least `rebuild_min_played_percent` (Configure, default 40) of their pool's distinct tracks played since that
+build (v0.2.18; never-built and empty pools always qualify). The share is read
+from the pool and plays files on each hourly tick rather than tracked live.
+Plays are pruned only at the start of a build (to the last 12 hours), so the
+file still holds every play since the previous build. Hourly
 trigger, three-hour window, one playlist per firing — three per night, so a
 full 27-playlist cycle takes about nine nights. ~30 model requests per
 playlist against a ~1,000/day ceiling, so the rate is set by the window rather

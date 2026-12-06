@@ -565,6 +565,14 @@ least-recently-built. The trigger is hourly and the window is three hours, and
 each firing rebuilds exactly one playlist — so **three per night**, and a full
 cycle of ~27 playlists takes about **nine nights**.
 
+A playlist qualifies only once a share of its pool (the **Played before rebuild** option, default 40%)
+has started playing since the last build, counting distinct tracks from the
+plays file after the pool's `built_at`. A typical 550-track pool needs ~220
+songs heard, about 15 hours of listening. Never-built and empty pools always
+qualify. An idle or lightly played playlist keeps its pool: rebuilding it
+spends quota to replace tracks nobody tried. The `rebuild_pool` action and the
+Rebuild button ignore this check.
+
 There is no age threshold anywhere: nothing asks whether a pool is older than
 some deadline. The cycle length is purely emergent from (playlists ÷ rebuilds
 per night), so adding playlists lengthens every playlist's interval.

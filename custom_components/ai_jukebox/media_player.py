@@ -156,7 +156,7 @@ import asyncio
 import logging
 import math
 import random
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from homeassistant.components.media_player import (
     MediaPlayerEntity,
@@ -299,6 +299,11 @@ def in_rebuild_window(hour: int, start: int, end: int) -> bool:
     if start < end:
         return start <= hour < end
     return hour >= start or hour < end
+
+
+def _as_utc(value: datetime) -> datetime:
+    """Read a naive stamp as UTC, so it compares with an aware one."""
+    return value if value.tzinfo else value.replace(tzinfo=dt_util.UTC)
 
 
 class AiJukeboxPlayer(MediaPlayerEntity, RestoreEntity):
@@ -2744,6 +2749,27 @@ class AiJukeboxPlayer(MediaPlayerEntity, RestoreEntity):
     @property
     def pool_built_at(self) -> str | None:
         return self._pool_stats.get("built_at")
+
+    async def async_pool_played_fraction(self) -> float:
+        """Share of the pool's distinct tracks started since it was built.
+
+        From the plays file, which is pruned only when a build starts, so it
+        holds every play since then. Skipped tracks count: they were served.
+        A never-built or empty pool returns 1.0, so it is always due. Plays
+        made while a build was running predate built_at and do not count.
+        """
+        pool = await self._store.async_get_pool(self._playlist_name)
+        uris = {t.get("uri") for t in pool.get("tracks") or [] if t.get("uri")}
+        built = dt_util.parse_datetime(pool.get("built_at") or "")
+        if built is None or not uris:
+            return 1.0
+        built = _as_utc(built)
+        played = set()
+        for play in await self._store.async_get_plays(self._playlist_name):
+            at = dt_util.parse_datetime(play.get("at") or "")
+            if at is not None and _as_utc(at) > built:
+                played.add(play.get("uri"))
+        return len(played & uris) / len(uris)
 
     @property
     def tags(self) -> list[str]:

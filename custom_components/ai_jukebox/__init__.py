@@ -29,10 +29,12 @@ from .const import (
     CONF_PLAYLIST_REFILL_THRESHOLD,
     CONF_PLAYLIST_TAGS,
     CONF_REBUILD_END_HOUR,
+    CONF_REBUILD_MIN_PLAYED_PERCENT,
     CONF_REBUILD_START_HOUR,
     DEFAULT_AUTO_REBUILD,
     DEFAULT_BATCH_SIZE,
     DEFAULT_REBUILD_END_HOUR,
+    DEFAULT_REBUILD_MIN_PLAYED_PERCENT,
     DEFAULT_REBUILD_START_HOUR,
     DOMAIN,
     NO_AUTO_REBUILD_TAG,
@@ -171,6 +173,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             CONF_AUTO_REBUILD: DEFAULT_AUTO_REBUILD,
             CONF_REBUILD_START_HOUR: DEFAULT_REBUILD_START_HOUR,
             CONF_REBUILD_END_HOUR: DEFAULT_REBUILD_END_HOUR,
+            CONF_REBUILD_MIN_PLAYED_PERCENT: DEFAULT_REBUILD_MIN_PLAYED_PERCENT,
         }
         legacy = PlaylistStore(hass)
         await legacy.async_load()
@@ -204,6 +207,9 @@ def _apply_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
         entry.options.get(CONF_REBUILD_START_HOUR, DEFAULT_REBUILD_START_HOUR))
     data[CONF_REBUILD_END_HOUR] = int(
         entry.options.get(CONF_REBUILD_END_HOUR, DEFAULT_REBUILD_END_HOUR))
+    # Optional so entries saved before 0.2.18 get the default.
+    data[CONF_REBUILD_MIN_PLAYED_PERCENT] = int(entry.options.get(
+        CONF_REBUILD_MIN_PLAYED_PERCENT, DEFAULT_REBUILD_MIN_PLAYED_PERCENT))
 
 
 def _playlist_snapshot(entry: ConfigEntry) -> dict[str, dict]:
@@ -254,6 +260,12 @@ def _setup_scheduler(hass: HomeAssistant, entry: ConfigEntry) -> list:
     started per hour inside the window, least-recently-built first, so a
     02:00-05:00 window refreshes three playlists a night: each rebuild is
     ~30 model requests, and free-tier quotas are counted per day.
+
+    A playlist qualifies only once the rebuild_min_played_percent option's
+    share of its pool has been played since the last build (never-built and empty pools always
+    do). Rebuilding a pool that has barely been heard spends quota to replace
+    tracks nobody tried. The rebuild_pool action and the Rebuild button are
+    not gated by this.
     """
     players = lambda: list(hass.data[DOMAIN].get("players", {}).values())  # noqa: E731
 
@@ -267,6 +279,18 @@ def _setup_scheduler(hass: HomeAssistant, entry: ConfigEntry) -> list:
             if not p.pool_building and not p.pool_build_running
             and NO_AUTO_REBUILD_TAG not in p.tags
         ]
+        # Read per tick rather than tracked live: three ticks a night, one
+        # pool and one plays file per playlist, and nothing to keep in sync.
+        threshold = hass.data[DOMAIN][CONF_REBUILD_MIN_PLAYED_PERCENT] / 100
+        due = []
+        for p in candidates:
+            fraction = await p.async_pool_played_fraction()
+            if fraction >= threshold:
+                due.append(p)
+            else:
+                _LOGGER.debug("Not rebuilding %s: %.0f%% of its pool played since the last build",
+                              p.playlist_name, fraction * 100)
+        candidates = due
         if not candidates:
             return
         # Never-built pools first, then the stalest.
